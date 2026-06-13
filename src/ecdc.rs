@@ -7,23 +7,23 @@ use rand::random;
 use shardlib::Zeroizing;
 use std::io;
 pub enum EcdcError {
-    ChaChaError,
-    SerError(ser::Error<io::Error>),
-    DeError(de::Error<io::Error>),
+    ChaCha,
+    Ser(ser::Error<io::Error>),
+    De(de::Error<io::Error>),
 }
 impl From<ser::Error<io::Error>> for EcdcError {
     fn from(value: ser::Error<io::Error>) -> Self {
-        Self::SerError(value)
+        Self::Ser(value)
     }
 }
 impl From<de::Error<io::Error>> for EcdcError {
     fn from(value: de::Error<io::Error>) -> Self {
-        Self::DeError(value)
+        Self::De(value)
     }
 }
 impl From<chacha20poly1305::Error> for EcdcError {
     fn from(_: chacha20poly1305::Error) -> Self {
-        Self::ChaChaError
+        Self::ChaCha
     }
 }
 fn encrypt_vault(key: &Key, vault: &Vault) -> Result<Zeroizing<Vec<u8>>, EcdcError> {
