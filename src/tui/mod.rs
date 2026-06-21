@@ -75,7 +75,7 @@ fn prompt(prompt: &str) -> Result<String, io::Error> {
     Ok(line.trim_end_matches(['\n', '\r']).to_owned())
 }
 
-/// Read and validate the magic bytes + salt, then return (mode_byte, salt).
+/// Read and validate the magic bytes + salt, then return (`mode_byte`, salt).
 /// The file cursor is left just after the salt (i.e. at byte 35 / the ciphertext region).
 fn read_header(file: &mut File) -> Result<(u8, Salt), Error> {
     file.seek(SeekFrom::Start(0))?;
@@ -223,7 +223,7 @@ pub fn create_vault(path: &Path) -> Result<(), Error> {
 /// Handle a vault-mode file.
 /// Collects share files from disk using `prefix`, reconstructs the key via Shamir,
 /// decrypts the vault, then hands off to the browser.
-pub fn vault_mode_handle(prefix: String, salt: Salt, file: &mut File) -> Result<(), Error> {
+pub fn vault_mode_handle(prefix: String, _salt: Salt, file: &mut File) -> Result<(), Error> {
     // 1. Ask how many shares the user is providing (must meet threshold).
     let n: u8 = prompt("How many shares are you providing? ")?
         .parse()
@@ -268,7 +268,7 @@ pub fn vault_mode_handle(prefix: String, salt: Salt, file: &mut File) -> Result<
 
     // 4. Read and decrypt the ciphertext.
     let ciphertext = read_ciphertext(file)?;
-    let vault = decrypt_vault(&key, &ciphertext).map_err(|_| Error::WrongPassword)?;
+    let _vault = decrypt_vault(&key, &ciphertext).map_err(|_| Error::WrongPassword)?;
 
     todo!("vault_browser(vault)")
 }
@@ -285,7 +285,7 @@ pub fn normal_handle(salt: Salt, file: &mut File) -> Result<(), Error> {
 
     // 3. Read and decrypt the ciphertext.
     let ciphertext = read_ciphertext(file)?;
-    let vault = decrypt_vault(&key, &ciphertext).map_err(|_| Error::WrongPassword)?;
+    let _vault = decrypt_vault(&key, &ciphertext).map_err(|_| Error::WrongPassword)?;
 
     todo!("vault_browser(vault)")
 }
