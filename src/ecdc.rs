@@ -26,7 +26,7 @@ impl From<chacha20poly1305::Error> for EcdcError {
         Self::ChaCha
     }
 }
-fn encrypt_vault(key: &Key, vault: &Vault) -> Result<Zeroizing<Vec<u8>>, EcdcError> {
+pub fn encrypt_vault(key: &Key, vault: &Vault) -> Result<Zeroizing<Vec<u8>>, EcdcError> {
     let mut outvec: Zeroizing<Vec<u8>> = Zeroizing::new(Vec::new());
     into_writer(&vault, &mut *outvec)?;
     let mut encryptor = XChaCha20Poly1305::new(&chacha20poly1305::Key::from(**key));
@@ -36,7 +36,7 @@ fn encrypt_vault(key: &Key, vault: &Vault) -> Result<Zeroizing<Vec<u8>>, EcdcErr
     outvec.extend_from_slice(&*rawnonce);
     Ok(outvec)
 }
-fn decrypt_vault(key: &Key, bytes: &[u8]) -> Result<Vault, EcdcError> {
+pub fn decrypt_vault(key: &Key, bytes: &[u8]) -> Result<Vault, EcdcError> {
     let rawnonce = &bytes[(bytes.len() - 24)..];
     let data_bytes = &bytes[..(bytes.len() - 24)];
     let mut decryptor = XChaCha20Poly1305::new(&chacha20poly1305::Key::from(**key));
