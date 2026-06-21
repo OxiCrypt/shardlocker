@@ -1,4 +1,5 @@
 #![warn(clippy::pedantic)]
+#![allow(clippy::missing_errors_doc)]
 #![allow(dead_code)]
 mod ecdc;
 mod tui;
@@ -24,13 +25,13 @@ struct VaultEntry {
 }
 
 #[derive(Deserialize, Serialize)]
-enum Mode {
+pub enum Mode {
     Normal,
     Vault,
 }
 
 #[derive(Serialize, Deserialize)]
-struct Vault {
+pub struct Vault {
     entries: Vec<VaultEntry>,
     threshold: NonZero<u8>,
     mode: Mode,
@@ -90,8 +91,8 @@ pub fn hash_str_with_salt(str: &str, salt: &Salt) -> Result<Key, Error> {
 }
 
 /// Reconstruct the encryption key from Shamir shares.
-pub fn reconstruct_key(shares: Shares, threshold: NonZero<u8>) -> Result<Key, Error> {
-    shardlib::reconstruct_secret_mod(&shares, threshold).map_err(Into::into)
+pub fn reconstruct_key(shares: &Shares, threshold: NonZero<u8>) -> Result<Key, Error> {
+    shardlib::reconstruct_secret_mod(shares, threshold).map_err(Into::into)
 }
 
 pub fn creation(
