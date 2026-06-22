@@ -1,3 +1,4 @@
+mod browser;
 use std::fs::File;
 use std::io::{self, BufRead, Read, Seek, SeekFrom, Write};
 use std::num::NonZero;
@@ -125,7 +126,7 @@ pub fn run() -> Result<(), Error> {
     match mode_byte {
         MODE_VAULT => {
             let prefix = prompt("Enter share prefix: ")?;
-            vault_mode_handle(&prefix, salt, &mut file)?;
+            vault_mode_handle(&prefix, salt, &mut file, path)?;
         }
         MODE_NORMAL => {
             normal_handle(path, &salt, &mut file)?;
@@ -266,11 +267,21 @@ fn unlock_via_shares(prefix: &str) -> Result<crate::Key, Error> {
 /// Handle a vault-mode file.
 /// Collects share files from disk using `prefix`, reconstructs the key via Shamir,
 /// decrypts the vault, then hands off to the browser.
-pub fn vault_mode_handle(prefix: &str, _salt: Salt, file: &mut File) -> Result<(), Error> {
+pub fn vault_mode_handle(
+    prefix: &str,
+    _salt: Salt,
+    file: &mut File,
+    path: &Path,
+) -> Result<(), Error> {
     let key = unlock_via_shares(prefix)?;
     let ciphertext = read_ciphertext(file)?;
-    let _vault = decrypt_vault(&key, &ciphertext).map_err(|_| Error::WrongPassword)?;
-    todo!("vault_browser(vault)")
+    let vault = decrypt_vault(&key, &ciphertext).map_err(|_| Error::WrongPassword)?;
+    browser::vault_browser(browser::BrowserState {
+        vault,
+        key,
+        path: path.to_owned(),
+    })
+    .map_err(Error::Io)
 }
 
 /// Handle a normal-mode file.
@@ -283,8 +294,13 @@ pub fn normal_handle(path: &Path, salt: &Salt, file: &mut File) -> Result<(), Er
     let password = rpassword::prompt_password("Master password: ").map_err(Error::Io)?;
     let key = hash_str_with_salt(&password, salt)?;
 
-    if let Ok(_vault) = decrypt_vault(&key, &ciphertext) {
-        todo!("vault_browser(vault)")
+    if let Ok(vault) = decrypt_vault(&key, &ciphertext) {
+        return browser::vault_browser(browser::BrowserState {
+            vault,
+            key,
+            path: path.to_owned(),
+        })
+        .map_err(Error::Io);
     }
 
     // 2. Password failed — offer share recovery.
@@ -297,7 +313,12 @@ pub fn normal_handle(path: &Path, salt: &Salt, file: &mut File) -> Result<(), Er
     // Share files live next to the vault: <path>.share1, .share2, …
     let prefix = path.to_string_lossy();
     let key = unlock_via_shares(&prefix)?;
-    let _vault = decrypt_vault(&key, &ciphertext).map_err(|_| Error::WrongPassword)?;
+    let vault = decrypt_vault(&key, &ciphertext).map_err(|_| Error::WrongPassword)?;
 
-    todo!("vault_browser(vault)")
+    browser::vault_browser(browser::BrowserState {
+        vault,
+        key,
+        path: path.to_owned(),
+    })
+    .map_err(Error::Io)
 }
