@@ -75,7 +75,7 @@ fn prompt(prompt: &str) -> Result<String, io::Error> {
     Ok(line.trim_end_matches(['\n', '\r']).to_owned())
 }
 
-/// Read and validate the magic bytes + salt, then return (mode_byte, salt).
+/// Read and validate the magic bytes + salt, then return (`mode_byte`, salt).
 /// The file cursor is left just after the salt (i.e. at byte 35 / the ciphertext region).
 fn read_header(file: &mut File) -> Result<(u8, Salt), Error> {
     file.seek(SeekFrom::Start(0))?;
@@ -125,10 +125,10 @@ pub fn run() -> Result<(), Error> {
     match mode_byte {
         MODE_VAULT => {
             let prefix = prompt("Enter share prefix: ")?;
-            vault_mode_handle(prefix, salt, &mut file)?;
+            vault_mode_handle(&prefix, salt, &mut file)?;
         }
         MODE_NORMAL => {
-            normal_handle(path, salt, &mut file)?;
+            normal_handle(path, &salt, &mut file)?;
         }
         other => return Err(Error::UnknownMode(other)),
     }
@@ -220,7 +220,7 @@ pub fn create_vault(path: &Path) -> Result<(), Error> {
 /// Load `n` share sidecar files from `<prefix>.share1` … `<prefix>.shareN`.
 /// Each file must be exactly 65 bytes (1-byte x-index + 64-byte U512).
 fn load_shares(prefix: &str, n: u8) -> Result<Shares, Error> {
-    let n_nz = NonZero::new(n)
+    let _n_nz = NonZero::new(n)
         .ok_or_else(|| Error::InvalidInput("must provide at least 1 share".into()))?;
     let mut raw: Vec<[u8; 65]> = Vec::with_capacity(n as usize);
     for i in 1..=n {
@@ -266,24 +266,24 @@ fn unlock_via_shares(prefix: &str) -> Result<crate::Key, Error> {
 /// Handle a vault-mode file.
 /// Collects share files from disk using `prefix`, reconstructs the key via Shamir,
 /// decrypts the vault, then hands off to the browser.
-pub fn vault_mode_handle(prefix: String, salt: Salt, file: &mut File) -> Result<(), Error> {
-    let key = unlock_via_shares(&prefix)?;
+pub fn vault_mode_handle(prefix: &str, _salt: Salt, file: &mut File) -> Result<(), Error> {
+    let key = unlock_via_shares(prefix)?;
     let ciphertext = read_ciphertext(file)?;
-    let vault = decrypt_vault(&key, &ciphertext).map_err(|_| Error::WrongPassword)?;
+    let _vault = decrypt_vault(&key, &ciphertext).map_err(|_| Error::WrongPassword)?;
     todo!("vault_browser(vault)")
 }
 
 /// Handle a normal-mode file.
 /// Tries password first; if decryption fails, offers share-based recovery as a fallback.
 /// Share files are assumed to live alongside the vault as `<path>.share1`, `.share2`, …
-pub fn normal_handle(path: &Path, salt: Salt, file: &mut File) -> Result<(), Error> {
+pub fn normal_handle(path: &Path, salt: &Salt, file: &mut File) -> Result<(), Error> {
     let ciphertext = read_ciphertext(file)?;
 
     // 1. Try password unlock first.
     let password = rpassword::prompt_password("Master password: ").map_err(Error::Io)?;
-    let key = hash_str_with_salt(&password, &salt)?;
+    let key = hash_str_with_salt(&password, salt)?;
 
-    if let Ok(vault) = decrypt_vault(&key, &ciphertext) {
+    if let Ok(_vault) = decrypt_vault(&key, &ciphertext) {
         todo!("vault_browser(vault)")
     }
 
@@ -297,7 +297,7 @@ pub fn normal_handle(path: &Path, salt: Salt, file: &mut File) -> Result<(), Err
     // Share files live next to the vault: <path>.share1, .share2, …
     let prefix = path.to_string_lossy();
     let key = unlock_via_shares(&prefix)?;
-    let vault = decrypt_vault(&key, &ciphertext).map_err(|_| Error::WrongPassword)?;
+    let _vault = decrypt_vault(&key, &ciphertext).map_err(|_| Error::WrongPassword)?;
 
     todo!("vault_browser(vault)")
 }
