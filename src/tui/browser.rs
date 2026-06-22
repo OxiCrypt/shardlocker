@@ -94,6 +94,7 @@ struct App {
     edit_notes: String, // raw string, 200 char cap enforced on input
     edit_urls: Vec<String>,
     edit_url_cursor: usize, // selected URL in the url sub-list
+    edit_url_editing: bool, // true = typing into selected URL; false = navigating
     edit_notes_scroll: u16, // scroll offset for the notes textarea
     edit_field: EditField,
 
@@ -134,11 +135,13 @@ fn run_loop(
     loop {
         terminal.draw(|f| ui(f, app))?;
 
-        if event::poll(Duration::from_millis(200))?
-            && let Event::Key(key) = event::read()?
-                && handle_key(app, key.code, key.modifiers)? {
+        if event::poll(Duration::from_millis(200))? {
+            if let Event::Key(key) = event::read()? {
+                if handle_key(app, key.code, key.modifiers)? {
                     return Ok(());
                 }
+            }
+        }
     }
 }
 
@@ -311,49 +314,67 @@ fn edit_text_field(field: &mut String, code: KeyCode, max_len: usize) {
         KeyCode::Backspace => {
             field.pop();
         }
-        KeyCode::Char(c)
-            if field.len() < max_len => {
+        KeyCode::Char(c) => {
+            if field.len() < max_len {
                 field.push(c);
             }
+        }
         _ => {}
     }
 }
 
 fn handle_edit_urls(app: &mut App, code: KeyCode) {
-    match code {
-        KeyCode::Up | KeyCode::Char('k') => {
-            if app.edit_url_cursor > 0 {
-                app.edit_url_cursor -= 1;
+    if app.edit_url_editing {
+        // ── Editing mode: all chars go into the URL text ──────────────────────
+        match code {
+            KeyCode::Esc | KeyCode::Enter => {
+                app.edit_url_editing = false;
             }
-        }
-        KeyCode::Down | KeyCode::Char('j') => {
-            if !app.edit_urls.is_empty() && app.edit_url_cursor < app.edit_urls.len() - 1 {
-                app.edit_url_cursor += 1;
+            KeyCode::Backspace => {
+                if let Some(url) = app.edit_urls.get_mut(app.edit_url_cursor) {
+                    url.pop();
+                }
             }
+            KeyCode::Char(c) => {
+                if let Some(url) = app.edit_urls.get_mut(app.edit_url_cursor) {
+                    url.push(c);
+                }
+            }
+            _ => {}
         }
-        KeyCode::Char('a') => {
-            app.edit_urls.push(String::new());
-            app.edit_url_cursor = app.edit_urls.len() - 1;
-        }
-        KeyCode::Char('d') => {
-            if !app.edit_urls.is_empty() {
-                app.edit_urls.remove(app.edit_url_cursor);
-                if app.edit_url_cursor > 0 && app.edit_url_cursor >= app.edit_urls.len() {
+    } else {
+        // ── Navigation mode: a/d add/delete, Enter to edit selected ──────────
+        match code {
+            KeyCode::Up | KeyCode::Char('k') => {
+                if app.edit_url_cursor > 0 {
                     app.edit_url_cursor -= 1;
                 }
             }
-        }
-        KeyCode::Backspace => {
-            if let Some(url) = app.edit_urls.get_mut(app.edit_url_cursor) {
-                url.pop();
+            KeyCode::Down | KeyCode::Char('j') => {
+                if !app.edit_urls.is_empty() && app.edit_url_cursor < app.edit_urls.len() - 1 {
+                    app.edit_url_cursor += 1;
+                }
             }
-        }
-        KeyCode::Char(c) => {
-            if let Some(url) = app.edit_urls.get_mut(app.edit_url_cursor) {
-                url.push(c);
+            KeyCode::Enter => {
+                if !app.edit_urls.is_empty() {
+                    app.edit_url_editing = true;
+                }
             }
+            KeyCode::Char('a') => {
+                app.edit_urls.push(String::new());
+                app.edit_url_cursor = app.edit_urls.len() - 1;
+                app.edit_url_editing = true; // drop straight into editing the new URL
+            }
+            KeyCode::Char('d') => {
+                if !app.edit_urls.is_empty() {
+                    app.edit_urls.remove(app.edit_url_cursor);
+                    if app.edit_url_cursor > 0 && app.edit_url_cursor >= app.edit_urls.len() {
+                        app.edit_url_cursor -= 1;
+                    }
+                }
+            }
+            _ => {}
         }
-        _ => {}
     }
 }
 
@@ -381,6 +402,7 @@ impl App {
             edit_notes: String::new(),
             edit_urls: Vec::new(),
             edit_url_cursor: 0,
+            edit_url_editing: false,
             edit_notes_scroll: 0,
             edit_field: EditField::Username,
             selected_entry: None,
@@ -507,7 +529,7 @@ impl App {
 /// Writes to `<path>.tmp` then renames over the original.
 fn save(state: &BrowserState) -> Result<(), io::Error> {
     let ciphertext = encrypt_vault(&state.key, &state.vault)
-        .map_err(|_| io::Error::other("encryption failed"))?;
+        .map_err(|_| io::Error::new(io::ErrorKind::Other, "encryption failed"))?;
 
     // Read the existing header (first 34 bytes) to preserve magic/spec/mode/salt.
     let header: Vec<u8> = {
@@ -603,7 +625,7 @@ fn draw_browse(f: &mut Frame, app: &mut App) {
         .iter()
         .map(|&idx| {
             let e = &app.state.vault.entries[idx];
-            let first_url = e.url.first().map_or("", String::as_str);
+            let first_url = e.url.first().map(String::as_str).unwrap_or("");
             let label = if first_url.is_empty() {
                 e.username.clone()
             } else {
@@ -776,8 +798,11 @@ fn draw_edit(f: &mut Frame, app: &App) {
                 } else {
                     Style::default()
                 };
-                // Show a trailing cursor on the active URL so the user knows it's editable.
-                let text = if app.edit_field == EditField::Urls && i == app.edit_url_cursor {
+                // Show a trailing cursor only when actively editing the URL.
+                let text = if app.edit_field == EditField::Urls
+                    && i == app.edit_url_cursor
+                    && app.edit_url_editing
+                {
                     format!("{u}_")
                 } else {
                     u.clone()
@@ -795,7 +820,11 @@ fn draw_edit(f: &mut Frame, app: &App) {
     let url_list = List::new(url_items).block(
         Block::default()
             .borders(Borders::ALL)
-            .title("URLs  [a] add  [d] delete")
+            .title(if app.edit_url_editing {
+                "URLs  [Enter/Esc] done editing"
+            } else {
+                "URLs  [Enter] edit  [a] add  [d] delete"
+            })
             .border_style(url_border_style),
     );
     f.render_widget(url_list, chunks[3]);
