@@ -29,6 +29,7 @@ pub enum Error {
     PasswordMismatch,
     InvalidInput(String),
     BadShareFile { path: String, reason: &'static str },
+    IncorrectShares,
     WrongPassword,
 }
 
@@ -62,6 +63,7 @@ impl std::fmt::Display for Error {
                 write!(f, "Bad share file '{path}': {reason}")
             }
             Self::WrongPassword => write!(f, "Wrong password (decryption failed)"),
+            Self::IncorrectShares => write!(f, "Wrong Shares(decryption failed)"),
         }
     }
 }
@@ -155,6 +157,13 @@ pub fn create_vault(path: &Path) -> Result<(), Error> {
     // 2. Threshold and share count.
     //    Both modes generate recovery shares — in Normal mode the password is the
     //    primary unlock path and shares are a recovery fallback.
+    println!("IMPORTANT: These shares are incredibly sensitive. Distribute them accordingly.");
+    println!(
+        "It is HIGHLY recommended you keep the shares with trusted family members so that in case of emergency others can unlock it."
+    );
+    println!(
+        "In addition, it is recommended to make sure no single person in isolation can unlock the vault."
+    );
     let label = match mode {
         Mode::Vault => "Threshold (minimum shares to unlock): ",
         Mode::Normal => "Recovery threshold (minimum shares to recover access): ",
@@ -174,7 +183,6 @@ pub fn create_vault(path: &Path) -> Result<(), Error> {
         NonZero::new(t).ok_or_else(|| Error::InvalidInput("threshold must be ≥ 1".into()))?;
     let shares =
         NonZero::new(n).ok_or_else(|| Error::InvalidInput("share count must be ≥ 1".into()))?;
-
     // 3. Collect and confirm master password via rpassword (no echo).
     let password = rpassword::prompt_password("Master password: ").map_err(Error::Io)?;
     let confirm = rpassword::prompt_password("Confirm password: ").map_err(Error::Io)?;
@@ -275,7 +283,7 @@ pub fn vault_mode_handle(
 ) -> Result<(), Error> {
     let key = unlock_via_shares(prefix)?;
     let ciphertext = read_ciphertext(file)?;
-    let vault = decrypt_vault(&key, &ciphertext).map_err(|_| Error::WrongPassword)?;
+    let vault = decrypt_vault(&key, &ciphertext).map_err(|_| Error::IncorrectShares)?;
     browser::vault_browser(browser::BrowserState {
         vault,
         key,
@@ -313,7 +321,7 @@ pub fn normal_handle(path: &Path, salt: &Salt, file: &mut File) -> Result<(), Er
     // Share files live next to the vault: <path>.share1, .share2, …
     let prefix = path.to_string_lossy();
     let key = unlock_via_shares(&prefix)?;
-    let vault = decrypt_vault(&key, &ciphertext).map_err(|_| Error::WrongPassword)?;
+    let vault = decrypt_vault(&key, &ciphertext).map_err(|_| Error::IncorrectShares)?;
 
     browser::vault_browser(browser::BrowserState {
         vault,
