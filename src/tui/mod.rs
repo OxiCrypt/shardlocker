@@ -24,8 +24,8 @@ pub enum Error {
     Io(io::Error),
     BadMagic,
     UnknownMode(u8),
-    Ecdc(EcdcError),
-    Creation(crate::Error),
+    Ecdc,
+    Creation,
     PasswordMismatch,
     InvalidInput(String),
     BadShareFile { path: String, reason: &'static str },
@@ -39,13 +39,13 @@ impl From<io::Error> for Error {
     }
 }
 impl From<EcdcError> for Error {
-    fn from(e: EcdcError) -> Self {
-        Self::Ecdc(e)
+    fn from(_: EcdcError) -> Self {
+        Self::Ecdc
     }
 }
 impl From<crate::Error> for Error {
-    fn from(e: crate::Error) -> Self {
-        Self::Creation(e)
+    fn from(_: crate::Error) -> Self {
+        Self::Creation
     }
 }
 
@@ -55,8 +55,8 @@ impl std::fmt::Display for Error {
             Self::Io(e) => write!(f, "IO error: {e}"),
             Self::BadMagic => write!(f, "Not a shrdlock file (bad magic bytes)"),
             Self::UnknownMode(b) => write!(f, "Unknown mode byte: 0x{b:02X}"),
-            Self::Ecdc(_) => write!(f, "Encryption/decryption error"),
-            Self::Creation(_) => write!(f, "Vault creation error"),
+            Self::Ecdc => write!(f, "Encryption/decryption error"),
+            Self::Creation => write!(f, "Vault creation error"),
             Self::PasswordMismatch => write!(f, "Passwords do not match"),
             Self::InvalidInput(msg) => write!(f, "Invalid input: {msg}"),
             Self::BadShareFile { path, reason } => {

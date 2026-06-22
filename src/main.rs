@@ -1,6 +1,6 @@
 #![warn(clippy::pedantic)]
 #![allow(clippy::missing_errors_doc)]
-#![allow(dead_code)]
+#![allow(clippy::too_many_lines)]
 mod ecdc;
 mod tui;
 use argon2::Algorithm::Argon2id;
@@ -61,10 +61,6 @@ impl Vault {
             threshold,
             mode,
         }
-    }
-
-    fn len(&self) -> usize {
-        self.entries.len()
     }
 }
 

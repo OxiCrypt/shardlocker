@@ -8,17 +8,17 @@ use shardlib::Zeroizing;
 use std::io;
 pub enum EcdcError {
     ChaCha,
-    Ser(ser::Error<io::Error>),
-    De(de::Error<io::Error>),
+    Ser,
+    De,
 }
 impl From<ser::Error<io::Error>> for EcdcError {
-    fn from(value: ser::Error<io::Error>) -> Self {
-        Self::Ser(value)
+    fn from(_: ser::Error<io::Error>) -> Self {
+        Self::Ser
     }
 }
 impl From<de::Error<io::Error>> for EcdcError {
-    fn from(value: de::Error<io::Error>) -> Self {
-        Self::De(value)
+    fn from(_: de::Error<io::Error>) -> Self {
+        Self::De
     }
 }
 impl From<chacha20poly1305::Error> for EcdcError {

@@ -6,6 +6,8 @@ use crossterm::{
     execute,
     terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
 };
+use rand::RngExt;
+use rand::distr::Uniform;
 use ratatui::{
     Frame, Terminal,
     backend::CrosstermBackend,
@@ -274,6 +276,13 @@ fn handle_edit(app: &mut App, code: KeyCode, modifiers: KeyModifiers) -> Result<
         app.commit_edit();
         save(&app.state)?;
         app.screen = Screen::Details;
+        return Ok(false);
+    }
+    if modifiers.contains(KeyModifiers::CONTROL) && code == KeyCode::Char('g') {
+        app.edit_password = rand::rng()
+            .sample_iter(Uniform::new(char::from(33), char::from(127)).unwrap())
+            .take(32)
+            .collect();
         return Ok(false);
     }
 
@@ -712,7 +721,6 @@ fn draw_details(f: &mut Frame, app: &App) {
 
 fn draw_edit(f: &mut Frame, app: &App) {
     let area = f.area();
-
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -723,7 +731,6 @@ fn draw_edit(f: &mut Frame, app: &App) {
             Constraint::Length(1), // status
         ])
         .split(area);
-
     let focused = |field: EditField| {
         if app.edit_field == field {
             Style::default().add_modifier(Modifier::BOLD)
@@ -822,8 +829,10 @@ fn draw_edit(f: &mut Frame, app: &App) {
     f.render_widget(url_list, chunks[3]);
 
     // Status
-    let status = Paragraph::new("Tab/Shift+Tab switch field  Ctrl+S save  Esc discard")
-        .style(Style::default().add_modifier(Modifier::DIM));
+    let status = Paragraph::new(
+        "Tab/Shift+Tab switch field  Ctrl+S save  Ctrl+G generate password  Esc discard",
+    )
+    .style(Style::default().add_modifier(Modifier::DIM));
     f.render_widget(status, chunks[4]);
 }
 
