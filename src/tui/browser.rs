@@ -137,9 +137,10 @@ fn run_loop(
 
         if event::poll(Duration::from_millis(200))?
             && let Event::Key(key) = event::read()?
-                && handle_key(app, key.code, key.modifiers)? {
-                    return Ok(());
-                }
+            && handle_key(app, key.code, key.modifiers)?
+        {
+            return Ok(());
+        }
     }
 }
 
@@ -182,17 +183,13 @@ fn handle_key(app: &mut App, code: KeyCode, modifiers: KeyModifiers) -> Result<b
 
     // ── Screen-specific ───────────────────────────────────────────────────────
     match app.screen {
-        Screen::Browse => handle_browse(app, code, modifiers),
-        Screen::Details => handle_details(app, code),
+        Screen::Browse => Ok(handle_browse(app, code, modifiers)),
+        Screen::Details => Ok(handle_details(app, code)),
         Screen::Edit => handle_edit(app, code, modifiers),
     }
 }
 
-fn handle_browse(
-    app: &mut App,
-    code: KeyCode,
-    _modifiers: KeyModifiers,
-) -> Result<bool, io::Error> {
+fn handle_browse(app: &mut App, code: KeyCode, _modifiers: KeyModifiers) -> bool {
     if app.search_active {
         match code {
             KeyCode::Esc | KeyCode::Enter => {
@@ -208,11 +205,11 @@ fn handle_browse(
             }
             _ => {}
         }
-        return Ok(false);
+        return false;
     }
 
     match code {
-        KeyCode::Char('q') => return Ok(true),
+        KeyCode::Char('q') => return true,
         KeyCode::Char('/') => {
             app.search_active = true;
         }
@@ -250,10 +247,10 @@ fn handle_browse(
         }
         _ => {}
     }
-    Ok(false)
+    false
 }
 
-fn handle_details(app: &mut App, code: KeyCode) -> Result<bool, io::Error> {
+fn handle_details(app: &mut App, code: KeyCode) -> bool {
     match code {
         KeyCode::Esc => {
             app.screen = Screen::Browse;
@@ -268,7 +265,7 @@ fn handle_details(app: &mut App, code: KeyCode) -> Result<bool, io::Error> {
         }
         _ => {}
     }
-    Ok(false)
+    false
 }
 
 fn handle_edit(app: &mut App, code: KeyCode, modifiers: KeyModifiers) -> Result<bool, io::Error> {
@@ -312,10 +309,9 @@ fn edit_text_field(field: &mut String, code: KeyCode, max_len: usize) {
         KeyCode::Backspace => {
             field.pop();
         }
-        KeyCode::Char(c)
-            if field.len() < max_len => {
-                field.push(c);
-            }
+        KeyCode::Char(c) if field.len() < max_len => {
+            field.push(c);
+        }
         _ => {}
     }
 }
@@ -362,13 +358,12 @@ fn handle_edit_urls(app: &mut App, code: KeyCode) {
                 app.edit_url_cursor = app.edit_urls.len() - 1;
                 app.edit_url_editing = true; // drop straight into editing the new URL
             }
-            KeyCode::Char('d')
-                if !app.edit_urls.is_empty() => {
-                    app.edit_urls.remove(app.edit_url_cursor);
-                    if app.edit_url_cursor > 0 && app.edit_url_cursor >= app.edit_urls.len() {
-                        app.edit_url_cursor -= 1;
-                    }
+            KeyCode::Char('d') if !app.edit_urls.is_empty() => {
+                app.edit_urls.remove(app.edit_url_cursor);
+                if app.edit_url_cursor > 0 && app.edit_url_cursor >= app.edit_urls.len() {
+                    app.edit_url_cursor -= 1;
                 }
+            }
             _ => {}
         }
     }
@@ -433,6 +428,7 @@ impl App {
         }
     }
 
+    #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
     fn move_selection(&mut self, delta: i32) {
         if self.filtered.is_empty() {
             return;
