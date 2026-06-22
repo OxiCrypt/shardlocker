@@ -135,13 +135,11 @@ fn run_loop(
     loop {
         terminal.draw(|f| ui(f, app))?;
 
-        if event::poll(Duration::from_millis(200))? {
-            if let Event::Key(key) = event::read()? {
-                if handle_key(app, key.code, key.modifiers)? {
+        if event::poll(Duration::from_millis(200))?
+            && let Event::Key(key) = event::read()?
+                && handle_key(app, key.code, key.modifiers)? {
                     return Ok(());
                 }
-            }
-        }
     }
 }
 
@@ -314,11 +312,10 @@ fn edit_text_field(field: &mut String, code: KeyCode, max_len: usize) {
         KeyCode::Backspace => {
             field.pop();
         }
-        KeyCode::Char(c) => {
-            if field.len() < max_len {
+        KeyCode::Char(c)
+            if field.len() < max_len => {
                 field.push(c);
             }
-        }
         _ => {}
     }
 }
@@ -365,14 +362,13 @@ fn handle_edit_urls(app: &mut App, code: KeyCode) {
                 app.edit_url_cursor = app.edit_urls.len() - 1;
                 app.edit_url_editing = true; // drop straight into editing the new URL
             }
-            KeyCode::Char('d') => {
-                if !app.edit_urls.is_empty() {
+            KeyCode::Char('d')
+                if !app.edit_urls.is_empty() => {
                     app.edit_urls.remove(app.edit_url_cursor);
                     if app.edit_url_cursor > 0 && app.edit_url_cursor >= app.edit_urls.len() {
                         app.edit_url_cursor -= 1;
                     }
                 }
-            }
             _ => {}
         }
     }
@@ -529,7 +525,7 @@ impl App {
 /// Writes to `<path>.tmp` then renames over the original.
 fn save(state: &BrowserState) -> Result<(), io::Error> {
     let ciphertext = encrypt_vault(&state.key, &state.vault)
-        .map_err(|_| io::Error::new(io::ErrorKind::Other, "encryption failed"))?;
+        .map_err(|_| io::Error::other("encryption failed"))?;
 
     // Read the existing header (first 34 bytes) to preserve magic/spec/mode/salt.
     let header: Vec<u8> = {
@@ -625,7 +621,7 @@ fn draw_browse(f: &mut Frame, app: &mut App) {
         .iter()
         .map(|&idx| {
             let e = &app.state.vault.entries[idx];
-            let first_url = e.url.first().map(String::as_str).unwrap_or("");
+            let first_url = e.url.first().map_or("", String::as_str);
             let label = if first_url.is_empty() {
                 e.username.clone()
             } else {
