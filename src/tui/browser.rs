@@ -91,12 +91,12 @@ struct App {
     password_visible: bool,
 
     // Edit — working copies, committed on Ctrl+S
-    edit_username: String,
-    edit_password: String,
-    edit_notes: String, // raw string, 200 char cap enforced on input
-    edit_urls: Vec<String>,
-    edit_url_cursor: usize, // selected URL in the url sub-list
-    edit_url_editing: bool, // true = typing into selected URL; false = navigating
+    username: String,
+    password: String,
+    notes: String, // raw string, 200 char cap enforced on input
+    urls: Vec<String>,
+    url_cursor: usize,      // selected URL in the url sub-list
+    is_url_editing: bool,   // true = typing into selected URL; false = navigating
     edit_notes_scroll: u16, // scroll offset for the notes textarea
     edit_field: EditField,
 
@@ -279,7 +279,7 @@ fn handle_edit(app: &mut App, code: KeyCode, modifiers: KeyModifiers) -> Result<
         return Ok(false);
     }
     if modifiers.contains(KeyModifiers::CONTROL) && code == KeyCode::Char('g') {
-        app.edit_password = rand::rng()
+        app.password = rand::rng()
             .sample_iter(Uniform::new(char::from(33), char::from(127)).unwrap())
             .take(32)
             .collect();
@@ -301,10 +301,10 @@ fn handle_edit(app: &mut App, code: KeyCode, modifiers: KeyModifiers) -> Result<
     }
 
     match app.edit_field {
-        EditField::Username => edit_text_field(&mut app.edit_username, code, usize::MAX),
-        EditField::Password => edit_text_field(&mut app.edit_password, code, usize::MAX),
+        EditField::Username => edit_text_field(&mut app.username, code, usize::MAX),
+        EditField::Password => edit_text_field(&mut app.password, code, usize::MAX),
         EditField::Notes => {
-            edit_text_field(&mut app.edit_notes, code, 200);
+            edit_text_field(&mut app.notes, code, 200);
         }
         EditField::Urls => handle_edit_urls(app, code),
     }
@@ -326,19 +326,19 @@ fn edit_text_field(field: &mut String, code: KeyCode, max_len: usize) {
 }
 
 fn handle_edit_urls(app: &mut App, code: KeyCode) {
-    if app.edit_url_editing {
+    if app.is_url_editing {
         // ── Editing mode: all chars go into the URL text ──────────────────────
         match code {
             KeyCode::Esc | KeyCode::Enter => {
-                app.edit_url_editing = false;
+                app.is_url_editing = false;
             }
             KeyCode::Backspace => {
-                if let Some(url) = app.edit_urls.get_mut(app.edit_url_cursor) {
+                if let Some(url) = app.urls.get_mut(app.url_cursor) {
                     url.pop();
                 }
             }
             KeyCode::Char(c) => {
-                if let Some(url) = app.edit_urls.get_mut(app.edit_url_cursor) {
+                if let Some(url) = app.urls.get_mut(app.url_cursor) {
                     url.push(c);
                 }
             }
@@ -348,29 +348,29 @@ fn handle_edit_urls(app: &mut App, code: KeyCode) {
         // ── Navigation mode: a/d add/delete, Enter to edit selected ──────────
         match code {
             KeyCode::Up | KeyCode::Char('k') => {
-                if app.edit_url_cursor > 0 {
-                    app.edit_url_cursor -= 1;
+                if app.url_cursor > 0 {
+                    app.url_cursor -= 1;
                 }
             }
             KeyCode::Down | KeyCode::Char('j') => {
-                if !app.edit_urls.is_empty() && app.edit_url_cursor < app.edit_urls.len() - 1 {
-                    app.edit_url_cursor += 1;
+                if !app.urls.is_empty() && app.url_cursor < app.urls.len() - 1 {
+                    app.url_cursor += 1;
                 }
             }
             KeyCode::Enter => {
-                if !app.edit_urls.is_empty() {
-                    app.edit_url_editing = true;
+                if !app.urls.is_empty() {
+                    app.is_url_editing = true;
                 }
             }
             KeyCode::Char('a') => {
-                app.edit_urls.push(String::new());
-                app.edit_url_cursor = app.edit_urls.len() - 1;
-                app.edit_url_editing = true; // drop straight into editing the new URL
+                app.urls.push(String::new());
+                app.url_cursor = app.urls.len() - 1;
+                app.is_url_editing = true; // drop straight into editing the new URL
             }
-            KeyCode::Char('d') if !app.edit_urls.is_empty() => {
-                app.edit_urls.remove(app.edit_url_cursor);
-                if app.edit_url_cursor > 0 && app.edit_url_cursor >= app.edit_urls.len() {
-                    app.edit_url_cursor -= 1;
+            KeyCode::Char('d') if !app.urls.is_empty() => {
+                app.urls.remove(app.url_cursor);
+                if app.url_cursor > 0 && app.url_cursor >= app.urls.len() {
+                    app.url_cursor -= 1;
                 }
             }
             _ => {}
@@ -397,12 +397,12 @@ impl App {
             screen: Screen::Browse,
             modal: Modal::None,
             password_visible: false,
-            edit_username: String::new(),
-            edit_password: String::new(),
-            edit_notes: String::new(),
-            edit_urls: Vec::new(),
-            edit_url_cursor: 0,
-            edit_url_editing: false,
+            username: String::new(),
+            password: String::new(),
+            notes: String::new(),
+            urls: Vec::new(),
+            url_cursor: 0,
+            is_url_editing: false,
             edit_notes_scroll: 0,
             edit_field: EditField::Username,
             selected_entry: None,
@@ -465,30 +465,30 @@ impl App {
     fn begin_edit(&mut self) {
         if let Some(idx) = self.current_entry_idx() {
             let e = &self.state.vault.entries[idx];
-            self.edit_username = e.username.clone();
-            self.edit_password = e.password.clone();
-            self.edit_notes = e.notes.clone().unwrap_or_default();
-            self.edit_urls = e.url.clone();
+            self.username = e.username.clone();
+            self.password = e.password.clone();
+            self.notes = e.notes.clone().unwrap_or_default();
+            self.urls = e.url.clone();
         } else {
             // New entry — buffers already cleared by new_entry().
         }
-        self.edit_url_cursor = 0;
+        self.url_cursor = 0;
         self.edit_notes_scroll = 0;
         self.edit_field = EditField::Username;
     }
 
     /// Write edit buffers back into the vault entry.
     fn commit_edit(&mut self) {
-        let notes = if self.edit_notes.is_empty() {
+        let notes = if self.notes.is_empty() {
             None
         } else {
-            Some(self.edit_notes.clone())
+            Some(self.notes.clone())
         };
         let entry = VaultEntry {
-            username: self.edit_username.clone(),
-            password: self.edit_password.clone(),
+            username: self.username.clone(),
+            password: self.password.clone(),
             notes,
-            url: self.edit_urls.clone(),
+            url: self.urls.clone(),
         };
         if let Some(idx) = self.selected_entry {
             self.state.vault.entries[idx] = entry;
@@ -513,11 +513,11 @@ impl App {
             self.list_state.select(Some(pos));
         }
 
-        self.edit_username = String::new();
-        self.edit_password = String::new();
-        self.edit_notes = String::new();
-        self.edit_urls = Vec::new();
-        self.edit_url_cursor = 0;
+        self.username = String::new();
+        self.password = String::new();
+        self.notes = String::new();
+        self.urls = Vec::new();
+        self.url_cursor = 0;
         self.edit_notes_scroll = 0;
         self.edit_field = EditField::Username;
         self.screen = Screen::Edit;
@@ -752,20 +752,20 @@ fn draw_edit(f: &mut Frame, app: &App) {
     };
 
     // Username
-    let username = Paragraph::new(app.edit_username.as_str())
+    let username = Paragraph::new(app.username.as_str())
         .style(focused(EditField::Username))
         .block(focused_block(EditField::Username, "Username"));
     f.render_widget(username, chunks[0]);
 
     // Password (always visible in edit mode — you're editing it)
-    let password = Paragraph::new(app.edit_password.as_str())
+    let password = Paragraph::new(app.password.as_str())
         .style(focused(EditField::Password))
         .block(focused_block(EditField::Password, "Password"));
     f.render_widget(password, chunks[1]);
 
     // Notes with character counter
-    let notes_title = format!("Notes  ({}/200)", app.edit_notes.len());
-    let notes = Paragraph::new(app.edit_notes.as_str())
+    let notes_title = format!("Notes  ({}/200)", app.notes.len());
+    let notes = Paragraph::new(app.notes.as_str())
         .wrap(Wrap { trim: false })
         .scroll((app.edit_notes_scroll, 0))
         .style(focused(EditField::Notes))
@@ -782,25 +782,25 @@ fn draw_edit(f: &mut Frame, app: &App) {
     f.render_widget(notes, chunks[2]);
 
     // URL sub-list
-    let url_items: Vec<ListItem> = if app.edit_urls.is_empty() {
+    let url_items: Vec<ListItem> = if app.urls.is_empty() {
         vec![
             ListItem::new("(none — press 'a' to add)")
                 .style(Style::default().add_modifier(Modifier::DIM)),
         ]
     } else {
-        app.edit_urls
+        app.urls
             .iter()
             .enumerate()
             .map(|(i, u)| {
-                let style = if app.edit_field == EditField::Urls && i == app.edit_url_cursor {
+                let style = if app.edit_field == EditField::Urls && i == app.url_cursor {
                     Style::default().add_modifier(Modifier::REVERSED)
                 } else {
                     Style::default()
                 };
                 // Show a trailing cursor only when actively editing the URL.
                 let text = if app.edit_field == EditField::Urls
-                    && i == app.edit_url_cursor
-                    && app.edit_url_editing
+                    && i == app.url_cursor
+                    && app.is_url_editing
                 {
                     format!("{u}_")
                 } else {
@@ -819,7 +819,7 @@ fn draw_edit(f: &mut Frame, app: &App) {
     let url_list = List::new(url_items).block(
         Block::default()
             .borders(Borders::ALL)
-            .title(if app.edit_url_editing {
+            .title(if app.is_url_editing {
                 "URLs  [Enter/Esc] done editing"
             } else {
                 "URLs  [Enter] edit  [a] add  [d] delete"
