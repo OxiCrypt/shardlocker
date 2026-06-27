@@ -11,12 +11,19 @@ use shardlib::Shares;
 // FILE FORMAT
 // Byte 1-8:   magic bytes, b"shrdlock"
 // Byte 9:     spec byte
-// Byte 10:    mode byte — 0x00 = Vault, 0xFF = Normal
-// Byte 11-34: argon2 salt (24 bytes, plaintext)
-// Byte 35+:   ciphertext (XChaCha20-Poly1305; ecdc appends the 24-byte xchacha nonce at end)
+// Byte 10:    threshold byte
+// Byte 11:    mode byte — 0x00 = Vault, 0xFF = Normal
+// Byte 12-35: argon2 salt (24 bytes, plaintext)
+// Byte 36+:   ciphertext (XChaCha20-Poly1305; ecdc appends the 24-byte xchacha nonce at end)
+const MAGIC_OFFSET: usize = 0;
+const SPEC_OFFSET: usize = 8;
+const THRESHOLD_OFFSET: usize = SPEC_OFFSET + 1;
+const MODE_OFFSET: usize = THRESHOLD_OFFSET + 1;
+const SALT_OFFSET: usize = MODE_OFFSET + 1;
+const CIPHERTEXT_OFFSET: usize = SALT_OFFSET + 1;
 
 const MAGIC: &[u8; 8] = b"shrdlock";
-const SPEC_BYTE: u8 = 0x00;
+const SPEC_BYTE: u8 = 0x01;
 const MODE_VAULT: u8 = 0x00;
 const MODE_NORMAL: u8 = 0xFF;
 
@@ -80,8 +87,8 @@ fn prompt(prompt: &str) -> Result<String, io::Error> {
 
 /// Read and validate the magic bytes + salt, then return (`mode_byte`, salt).
 /// The file cursor is left just after the salt (i.e. at byte 35 / the ciphertext region).
-fn read_header(file: &mut File) -> Result<(u8, Salt), Error> {
-    file.seek(SeekFrom::Start(0))?;
+fn get_mode_salt(file: &mut File) -> Result<(u8, Salt), Error> {
+    file.seek(SeekFrom::Start(MAGIC_OFFSET as u64))?;
 
     let mut magic = [0u8; 8];
     file.read_exact(&mut magic)?;
@@ -89,12 +96,12 @@ fn read_header(file: &mut File) -> Result<(u8, Salt), Error> {
         return Err(Error::BadMagic);
     }
 
-    // Skip the spec byte.
-    file.seek(SeekFrom::Current(1))?;
+    // Skip the spec and threshold byte.
+    file.seek(SeekFrom::Start(MODE_OFFSET as u64))?;
 
     let mut mode = [0u8; 1];
     file.read_exact(&mut mode)?;
-
+    file.seek(SeekFrom::Start(CIPHERTEXT_OFFSET as u64))?;
     let mut salt = shardlib::Zeroizing::new([0u8; 24]);
     file.read_exact(salt.as_mut())?;
 
@@ -104,6 +111,7 @@ fn read_header(file: &mut File) -> Result<(u8, Salt), Error> {
 /// Read all remaining bytes from the current file cursor position.
 fn read_ciphertext(file: &mut File) -> Result<Vec<u8>, io::Error> {
     let mut buf = Vec::new();
+    file.seek(SeekFrom::Start(CIPHERTEXT_OFFSET as u64))?;
     file.read_to_end(&mut buf)?;
     Ok(buf)
 }
@@ -123,8 +131,19 @@ pub fn run() -> Result<(), Error> {
         Err(e) => return Err(Error::from(e)),
     };
 
-    let (mode_byte, salt) = read_header(&mut file)?;
-
+    let (mode_byte, salt) = get_mode_salt(&mut file)?;
+    let mut version = [0u8];
+    file.seek(SeekFrom::Start(SPEC_OFFSET as u64))?;
+    file.read_exact(&mut version)?;
+    match version[0] {
+        SPEC_BYTE => (),
+        _ => {
+            return Err(Error::InvalidInput(format!(
+                "ERROR: Bad Version. You are on a version expecting {SPEC_BYTE}, but this vault is {}",
+                version[0]
+            )));
+        }
+    }
     match mode_byte {
         MODE_VAULT => {
             let prefix = prompt("Enter share prefix: ")?;
@@ -203,9 +222,10 @@ pub fn create_vault(path: &Path) -> Result<(), Error> {
 
         file.write_all(MAGIC)?; // bytes  1-8
         file.write_all(&[SPEC_BYTE])?; // byte   9: spec (reserved)
-        file.write_all(&[mode_byte])?; // byte  10: mode
-        file.write_all(salt.as_ref())?; // bytes 11-34: argon2 salt (plaintext)
-        file.write_all(&ciphertext)?; // bytes 35+: ciphertext
+        file.write_all(&[t])?; // byte 10: threshold
+        file.write_all(&[mode_byte])?; // byte  11: mode
+        file.write_all(salt.as_ref())?; // bytes 12-35: argon2 salt (plaintext)
+        file.write_all(&ciphertext)?; // bytes 36+: ciphertext
     }
 
     // 7. Write share sidecar files.
@@ -232,43 +252,39 @@ fn load_shares(prefix: &str, n: u8) -> Result<Shares, Error> {
     let _n_nz = NonZero::new(n)
         .ok_or_else(|| Error::InvalidInput("must provide at least 1 share".into()))?;
     let mut raw: Vec<[u8; 65]> = Vec::with_capacity(n as usize);
-    for i in 1..=n {
+    for i in 1..=255 {
         let share_path = format!("{prefix}.share{i}");
-        let mut sf = File::open(&share_path).map_err(|e| {
-            if e.kind() == io::ErrorKind::NotFound {
-                Error::BadShareFile {
-                    path: share_path.clone(),
-                    reason: "file not found",
-                }
-            } else {
-                Error::Io(e)
-            }
-        })?;
+        let Ok(mut sf) = File::open(&share_path) else {
+            continue;
+        };
         let mut buf = [0u8; 65];
         sf.read_exact(&mut buf).map_err(|_| Error::BadShareFile {
             path: share_path.clone(),
             reason: "file is not exactly 65 bytes",
         })?;
-        let mut trailing = [0u8; 1];
-        if sf.read(&mut trailing).unwrap_or(0) != 0 {
+        if sf.metadata()?.len() != 65 {
             return Err(Error::BadShareFile {
                 path: share_path,
                 reason: "file is not exactly 65 bytes",
             });
         }
         raw.push(buf);
+        if raw.len() == n as usize {
+            break;
+        }
     }
-    Ok(Shares::from_slice(&raw))
+    if raw.len() < n as usize {
+        Err(Error::InvalidInput("Not Enough Shares".to_string()))
+    } else {
+        Ok(Shares::from_slice(&raw))
+    }
 }
 
 /// Prompt for a share count, load the share files, and reconstruct the key.
-fn unlock_via_shares(prefix: &str) -> Result<crate::Key, Error> {
-    let n: u8 = prompt("How many shares are you providing? ")?
-        .parse()
-        .map_err(|_| Error::InvalidInput("share count must be 1–255".into()))?;
-    let n_nz = NonZero::new(n)
+fn unlock_via_shares(prefix: &str, threshold: u8) -> Result<crate::Key, Error> {
+    let n_nz = NonZero::new(threshold)
         .ok_or_else(|| Error::InvalidInput("must provide at least 1 share".into()))?;
-    let shares = load_shares(prefix, n)?;
+    let shares = load_shares(prefix, threshold)?;
     reconstruct_key(&shares, n_nz).map_err(Into::into)
 }
 
@@ -281,7 +297,10 @@ pub fn vault_mode_handle(
     file: &mut File,
     path: &Path,
 ) -> Result<(), Error> {
-    let key = unlock_via_shares(prefix)?;
+    let mut threshold = [0u8];
+    file.seek(SeekFrom::Start(THRESHOLD_OFFSET as u64))?;
+    file.read_exact(&mut threshold)?;
+    let key = unlock_via_shares(prefix, threshold[0])?;
     let ciphertext = read_ciphertext(file)?;
     let vault = decrypt_vault(&key, &ciphertext).map_err(|_| Error::IncorrectShares)?;
     browser::vault_browser(browser::BrowserState {
@@ -320,7 +339,10 @@ pub fn normal_handle(path: &Path, salt: &Salt, file: &mut File) -> Result<(), Er
 
     // Share files live next to the vault: <path>.share1, .share2, …
     let prefix = path.to_string_lossy();
-    let key = unlock_via_shares(&prefix)?;
+    let mut threshold = [0u8];
+    file.seek(SeekFrom::Start(THRESHOLD_OFFSET as u64))?;
+    file.read_exact(&mut threshold)?;
+    let key = unlock_via_shares(&prefix, threshold[0])?;
     let vault = decrypt_vault(&key, &ciphertext).map_err(|_| Error::IncorrectShares)?;
 
     browser::vault_browser(browser::BrowserState {

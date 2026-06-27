@@ -1,4 +1,5 @@
 use crate::ecdc::encrypt_vault;
+use crate::tui::CIPHERTEXT_OFFSET;
 use crate::{Key, Vault, VaultEntry};
 use arboard::Clipboard;
 use crossterm::{
@@ -531,11 +532,10 @@ impl App {
 fn save(state: &BrowserState) -> Result<(), io::Error> {
     let ciphertext = encrypt_vault(&state.key, &state.vault)
         .map_err(|_| io::Error::other("encryption failed"))?;
-
-    // Read the existing header (first 34 bytes) to preserve magic/spec/mode/salt.
+    // Read the existing header (first 35 bytes) to preserve magic/spec/mode/salt.
     let header: Vec<u8> = {
         let existing = fs::read(&state.path)?;
-        existing[..34].to_vec()
+        existing[..CIPHERTEXT_OFFSET].to_vec()
     };
 
     let tmp_path = state.path.with_extension("tmp");
